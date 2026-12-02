@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 import { get } from 'node:http';
 
 test('stable identical cosine rings have zero alignment distance', () => {
@@ -45,6 +47,10 @@ test('anti-phase stereo CLI and cache match direct analysis', async () => {
     assert.ok(direct);
     const cacheDir = join(dir, 'cache');
     assert.deepEqual(await describeFile(path), direct);
+    await mkdir(cacheDir);
+    const legacyKey = createHash('sha1').update(path).digest('hex').slice(0, 16);
+    await writeFile(join(cacheDir, legacyKey + '.f32'), Buffer.alloc(n * 4));
+    await writeFile(join(cacheDir, legacyKey + '.json'), JSON.stringify({path, width: 1}));
     assert.deepEqual(await describeFile(path, {cacheDir}), direct);
     assert.deepEqual(await describeFile(path, {cacheDir}), direct);
   } finally { await rm(dir, {recursive: true, force: true}); }
@@ -67,4 +73,21 @@ test('malformed URL returns 400 and server survives', {timeout: 10000}, async ()
     assert.equal(await request('/%ZZ'), 400);
     assert.equal(await request('/'), 200);
   } finally { child.kill(); }
+});
+
+test('alignment is symmetric and bounded for varying rings', () => {
+  const make = phase => {
+    const rings = new Float32Array(48 * 72);
+    for (let i = 0; i < 48; i++) {
+      for (let j = 0; j < 72; j++) {
+        rings[i * 72 + j] = Math.cos(2 * Math.PI * j / 72 + phase * Math.sin(i / 8)) / 6;
+      }
+    }
+    return {rings, rim: rings.slice(-72), keyStrength: 0.7};
+  };
+  const a = make(1), b = make(2);
+  const ab = structureSignatureDistance(a, b);
+  const ba = structureSignatureDistance(b, a);
+  assert.ok(ab >= 0 && ab <= 2);
+  assert.ok(Math.abs(ab - ba) < 1e-6);
 });
