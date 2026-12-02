@@ -1,0 +1,12 @@
+{
+  "name": "songprint",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A visual fingerprint grown from a song's audio: geometry from the composition, colour from the recording.",
+  "scripts": {
+    "test": "node --test",
+    "print": "node tools/print.mjs",
+    "serve": "node tools/serve.mjs"
+  }
+}
