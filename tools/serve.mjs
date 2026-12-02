@@ -8,7 +8,7 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const port = parseInt(process.env.PORT || '8097', 10);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   let path;
   try {
     path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
@@ -24,4 +24,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end('not found');
   }
-}).listen(port, '127.0.0.1', () => console.log(`songprint: http://localhost:${port}`));
+}).listen(port, '127.0.0.1', () => console.log(`songprint: http://localhost:${server.address().port}`));
