@@ -71,7 +71,7 @@ function mixdown(channels) {
 function dcBlock(input) {
   const out = new Float32Array(input.length);
   const a = Math.exp((-2 * Math.PI * 15) / RATE);
-  let xPrev = 0, yPrev = 0;
+  let xPrev = input[0] ?? 0, yPrev = 0;
   for (let i = 0; i < input.length; i++) {
     const x = input[i];
     const y = x - xPrev + a * yPrev;
