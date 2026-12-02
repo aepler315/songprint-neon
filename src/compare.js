@@ -80,35 +80,42 @@ export function structureSignatureDistance(sigA, sigB) {
 
   const slack = 7; // ~15% start/end trim tolerance
   const band = slack + 4;
-  const dp = new Float64Array(GRID_T * GRID_T).fill(-1e9);
+  // Fractional optimization: maximize score - mean * length, then
+  // update the mean from the winning path (Dinkelbach iteration).
+  const dp = new Float64Array(GRID_T * GRID_T);
   const len = new Uint16Array(GRID_T * GRID_T);
-  for (let k = 0; k <= slack; k++) {
-    dp[k] = sim[k]; len[k] = 1;
-    dp[k * GRID_T] = sim[k * GRID_T]; len[k * GRID_T] = 1;
-  }
-  for (let i = 1; i < GRID_T; i++) {
-    const jMin = Math.max(1, i - band);
-    const jMax = Math.min(GRID_T - 1, i + band);
-    for (let j = jMin; j <= jMax; j++) {
-      let best = dp[(i - 1) * GRID_T + (j - 1)];
-      let bestL = len[(i - 1) * GRID_T + (j - 1)];
-      const up = dp[(i - 1) * GRID_T + j] - 0.08;
-      if (up > best) { best = up; bestL = len[(i - 1) * GRID_T + j]; }
-      const left = dp[i * GRID_T + (j - 1)] - 0.08;
-      if (left > best) { best = left; bestL = len[i * GRID_T + (j - 1)]; }
-      if (bestL > 0) {
-        dp[i * GRID_T + j] = best + sim[i * GRID_T + j];
-        len[i * GRID_T + j] = bestL + 1;
+  let bestMean = -1;
+  for (let iteration = 0; iteration < 128; iteration++) {
+    dp.fill(-Infinity);
+    len.fill(0);
+    for (let k = 0; k <= slack; k++) {
+      dp[k] = sim[k] - bestMean; len[k] = 1;
+      dp[k * GRID_T] = sim[k * GRID_T] - bestMean; len[k * GRID_T] = 1;
+    }
+    for (let i = 1; i < GRID_T; i++) {
+      for (let j = Math.max(1, i - band); j <= Math.min(GRID_T - 1, i + band); j++) {
+        const idx = i * GRID_T + j;
+        let prev = idx - GRID_T - 1, best = dp[prev];
+        const up = dp[idx - GRID_T] - 0.08;
+        if (up > best) { prev = idx - GRID_T; best = up; }
+        const left = dp[idx - 1] - 0.08;
+        if (left > best) { prev = idx - 1; best = left; }
+        if (len[prev]) {
+          dp[idx] = best + sim[idx] - bestMean;
+          len[idx] = len[prev] + 1;
+        }
       }
     }
-  }
-
-  let bestMean = -Infinity;
-  for (let k = GRID_T - 1 - slack; k < GRID_T; k++) {
-    const idxA = (GRID_T - 1) * GRID_T + k;
-    if (len[idxA] > 0) bestMean = Math.max(bestMean, dp[idxA] / len[idxA]);
-    const idxB = k * GRID_T + (GRID_T - 1);
-    if (len[idxB] > 0) bestMean = Math.max(bestMean, dp[idxB] / len[idxB]);
+    let end = -1;
+    for (let k = GRID_T - 1 - slack; k < GRID_T; k++) {
+      for (const idx of [(GRID_T - 1) * GRID_T + k, k * GRID_T + GRID_T - 1]) {
+        if (len[idx] && (end < 0 || dp[idx] > dp[end])) end = idx;
+      }
+    }
+    if (end < 0) return 2;
+    const delta = dp[end] / len[end];
+    bestMean += delta;
+    if (Math.abs(delta) < 1e-12) break;
   }
   return Math.min(2, Math.max(0, 1 - bestMean));
 }
