@@ -442,4 +442,28 @@ export function analyzeSignal(input, width = 0, { lifter = LIFTER, side: sideIn 
   for (let s = 0; s < slices; s++) {
     for (let pc = 0; pc < 12; pc++) {
       const v = chroma[s * 12 + pc];
-      if (v > 0) profile
+      if (v > 0) profile[pc] += v / slices;
+    }
+  }
+  for (let pc = 0; pc < 12; pc++) {
+    cx += profile[pc] * Math.cos(fifthsAngle(pc));
+    cy += profile[pc] * Math.sin(fifthsAngle(pc));
+  }
+  let psum = 0;
+  for (let pc = 0; pc < 12; pc++) psum += profile[pc];
+
+  return {
+    version: DESCRIPTOR_VERSION,
+    durationSeconds: t1 - t0,
+    slices,
+    sliceSeconds: dt,
+    lastFraction,
+    chroma,
+    tone,
+    keyAngle: Math.atan2(cy, cx),
+    keyStrength: psum > 0 ? Math.hypot(cx, cy) / psum : 0,
+    tuningCents: tuning * 100,
+    stereoWidth: width,
+    profile,
+  };
+}
