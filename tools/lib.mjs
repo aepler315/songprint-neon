@@ -35,26 +35,45 @@ export async function decodeFile(path, ffmpegArgs = []) {
   return { channels: [left, right], sampleRate: rateArg >= 0 ? parseInt(ffmpegArgs[rateArg + 1], 10) : sampleRate };
 }
 
-/** Descriptor for a file, caching the prepared (mono, canonical-rate) signal
- *  so analysis parameters can be changed without decoding again. */
+/** Cache both prepared canonical-rate signals. The versioned key excludes
+ * legacy mono-only caches, which cannot reconstruct stereo content. */
 export async function describeFile(path, { cacheDir = null, opts = {} } = {}) {
-  let signal, width;
-  const key = createHash('sha1').update(path).digest('hex').slice(0, 16);
+  let signal, side, width;
+  const key = createHash('sha1').update('mid-side-v1:').update(path).digest('hex').slice(0, 16);
   const sigPath = cacheDir && join(cacheDir, `${key}.f32`);
-  if (sigPath && existsSync(sigPath)) {
-    const buf = readFileSync(sigPath);
-    signal = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
-    width = JSON.parse(readFileSync(join(cacheDir, `${key}.json`), 'utf8')).width;
-  } else {
+  const metaPath = cacheDir && join(cacheDir, `${key}.json`);
+  const sidePath = cacheDir && join(cacheDir, `${key}.side.f32`);
+  const readSignal = p => {
+    const buf = readFileSync(p);
+    const out = new Float32Array(buf.length / 4);
+    Buffer.from(out.buffer).set(buf);
+    return out;
+  };
+  if (sigPath && existsSync(sigPath) && existsSync(metaPath)) {
+    try {
+      const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+      if (meta.version === 1 && (!meta.hasSide || existsSync(sidePath))) {
+        signal = readSignal(sigPath);
+        side = meta.hasSide ? readSignal(sidePath) : null;
+        width = meta.width;
+        if (side && side.length !== signal.length) signal = null;
+      }
+    } catch { signal = null; }
+  }
+  if (!signal) {
     const { channels, sampleRate } = await decodeFile(path);
-    ({ signal, width } = prepare(channels, sampleRate));
+    const prepared = prepare(channels, sampleRate);
+    if (!prepared) return null;
+    ({ signal, side, width } = prepared);
     if (sigPath) {
       mkdirSync(cacheDir, { recursive: true });
-      writeFileSync(sigPath, Buffer.from(signal.buffer, signal.byteOffset, signal.byteLength));
-      writeFileSync(join(cacheDir, `${key}.json`), JSON.stringify({ path, width }));
+      const save = (p, samples) => writeFileSync(p, Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength));
+      save(sigPath, signal);
+      if (side) save(sidePath, side);
+      writeFileSync(metaPath, JSON.stringify({ version: 1, path, width, hasSide: !!side }));
     }
   }
-  return analyzeSignal(signal, width, opts);
+  return analyzeSignal(signal, width, { ...opts, side });
 }
 
 const CRC = (() => {
